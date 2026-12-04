@@ -404,21 +404,7 @@ export default function Sidebar({
           )}
 
           {showUpgrade && <UpgradeModal onClose={() => setShowUpgrade(false)} />}
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <Link
-              href="/dostupne-sluzby"
-              className="sidebar-back-link"
-              style={{
-                display: "flex", alignItems: "center", gap: "0.5rem",
-                padding: "0.55rem 0.75rem", borderRadius: 10,
-                fontSize: 12.5, color: "rgba(255,255,255,0.4)", textDecoration: "none",
-                opacity: collapsed ? 0 : 1,
-                transition: "opacity 0.15s ease, color 0.15s",
-                pointerEvents: collapsed ? "none" : "auto",
-              }}
-            >
-              ← Zpět na přehled
-            </Link>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end" }}>
             <button
               onClick={() => setCollapsed(!collapsed)}
               style={{
