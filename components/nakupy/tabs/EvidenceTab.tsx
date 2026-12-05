@@ -144,10 +144,12 @@ export default function EvidenceTab() {
       supabase.from("purchases")
         .select("id, event_name, event_date, event_actual_date, city, venue, sector, quantity, quantity_remaining, buy_price, currency, status, exchange, account_ref, ticket_type, ticket_type_custom, paid_out, delivered, notes, tags, created_at")
         .eq("user_id", user.id)
-        .order("event_date", { ascending: false }),
+        .order("event_date", { ascending: false })
+        .limit(10000),
       supabase.from("sales")
         .select("purchase_id, sell_price, quantity_sold, fees, sold_at, platform, currency")
-        .eq("user_id", user.id),
+        .eq("user_id", user.id)
+        .limit(10000),
       supabase.from("accounts").select("id, name").eq("type", "purchase").order("name"),
     ]);
 

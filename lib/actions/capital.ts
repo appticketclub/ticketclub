@@ -21,8 +21,8 @@ export async function setCapital(amount: number, currency: string) {
 
   // Load all purchases and sales to recalculate real balance
   const [{ data: purchases }, { data: sales }] = await Promise.all([
-    supabase.from("purchases").select("buy_price, quantity").eq("user_id", user.id),
-    supabase.from("sales").select("sell_price, quantity_sold, fees").eq("user_id", user.id),
+    supabase.from("purchases").select("buy_price, quantity").eq("user_id", user.id).limit(10000),
+    supabase.from("sales").select("sell_price, quantity_sold, fees").eq("user_id", user.id).limit(10000),
   ]);
 
   const totalInvested = purchases?.reduce((sum, p) => sum + (p.buy_price * p.quantity), 0) ?? 0;
