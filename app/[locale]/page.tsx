@@ -126,7 +126,7 @@ export default async function HomePage() {
         </div>
         <div className="nav-cta">
           {isLoggedIn ? (
-            <Link href="/dostupne-sluzby" className="btn-nav-primary">Dashboard →</Link>
+            <Link href="/nakupy" className="btn-nav-primary">Dashboard →</Link>
           ) : (
             <>
               <Link href="/prihlaseni" className="btn-ghost">Přihlásit se</Link>
