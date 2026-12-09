@@ -88,12 +88,15 @@ export async function POST(request: NextRequest) {
   try {
     // Auto-add event to TickSights tracking
     try {
-      await fetch(`${BASE}/event`, {
+      const addRes = await fetch(`${BASE}/event`, {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify({ eventID: parseInt(id), marketplace: 1 }) // 1 = Viagogo
       });
-    } catch {}
+      console.log("[ticksights] auto-add:", addRes.status, await addRes.text().catch(() => ""));
+    } catch (e) {
+      console.log("[ticksights] auto-add failed:", e);
+    }
 
     // Then fetch event data as before
     const [eventRes, avgPriceRes, salesRes, devRes] = await Promise.all([
@@ -104,8 +107,15 @@ export async function POST(request: NextRequest) {
     ]);
 
     if (!eventRes.ok) {
-      const err = await eventRes.json().catch(() => ({}));
-      return NextResponse.json({ error: err.message ?? "Event nenájdený" }, { status: 404 });
+      const raw = await eventRes.text().catch(() => "");
+      console.log("[ticksights] event fetch failed:", eventRes.status, raw.slice(0, 500));
+      console.log("[ticksights] key present:", !!TICKSIGHTS_KEY, "len:", TICKSIGHTS_KEY?.length);
+      let err: any = {};
+      try { err = JSON.parse(raw); } catch {}
+      return NextResponse.json(
+        { error: err.message ?? err.error ?? `TickSights ${eventRes.status}`, status: eventRes.status },
+        { status: eventRes.status === 401 || eventRes.status === 403 ? 502 : 404 }
+      );
     }
 
     const [event, avgPrice, salesData, devData] = await Promise.all([
