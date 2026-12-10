@@ -9,7 +9,7 @@ const headers = {
   "Accept": "application/json",
 };
 
-const CACHE_FRESH_MS = 15 * 60 * 1000;
+const CACHE_FRESH_MS = 60 * 60 * 1000;
 const CACHE_MAX_MS = 24 * 60 * 60 * 1000;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -29,12 +29,25 @@ function nextMidnightBratislava(now = new Date()): Date {
   return new Date(asUTC - offset);
 }
 
-// Po 429 nastav circuit breaker: +1h, ale pri "Daily" do najbližšej polnoci (Europe/Bratislava)
-async function setBreaker(supabaseService: SupabaseClient, body: string) {
+// Po 429 nastav circuit breaker podľa reset hlavičiek; fallback: +1h (hourly) / najbližšia polnoc (daily, Europe/Bratislava)
+async function setBreaker(supabaseService: SupabaseClient, res: Response, body: string, key = "ticksights") {
+  const isHourly = /hourly/i.test(body);
   const isDaily = /daily/i.test(body);
-  const blockedUntil = isDaily ? nextMidnightBratislava() : new Date(Date.now() + 60 * 60 * 1000);
+  const resetHeader = isHourly
+    ? res.headers.get("x-ratelimit-hourly-reset")
+    : res.headers.get("x-ratelimit-daily-reset");
+
+  let blockedUntil: Date | null = null;
+  const ts = resetHeader !== null ? Number(resetHeader) : NaN;
+  if (Number.isFinite(ts) && ts > 0) {
+    blockedUntil = new Date(ts < 1e12 ? ts * 1000 : ts);
+  }
+  if (!blockedUntil) {
+    blockedUntil = isDaily ? nextMidnightBratislava() : new Date(Date.now() + 60 * 60 * 1000);
+  }
+
   await supabaseService.from("ticksights_state").upsert({
-    key: "ticksights",
+    key,
     blocked_until: blockedUntil.toISOString(),
   });
 }
@@ -94,6 +107,12 @@ export async function POST(request: NextRequest) {
     .from("ticksights_state").select("blocked_until").eq("key", "ticksights").maybeSingle();
   const blockedUntilMs = stateRow?.blocked_until ? new Date(stateRow.blocked_until).getTime() : 0;
   const breakerActive = blockedUntilMs > now;
+
+  // 3) Blok pre /sales/development
+  const { data: devStateRow } = await supabaseService
+    .from("ticksights_state").select("blocked_until").eq("key", "development").maybeSingle();
+  const devBlockedUntilMs = devStateRow?.blocked_until ? new Date(devStateRow.blocked_until).getTime() : 0;
+  const fetchDev = devBlockedUntilMs <= now;
 
   // 2) Cache check
   const { data: cacheRow } = await supabaseService
@@ -159,7 +178,7 @@ export async function POST(request: NextRequest) {
         });
         const addRaw = await addRes.text().catch(() => "");
         console.log("[ticksights] auto-add:", addRes.status, addRaw.slice(0, 200));
-        if (addRes.status === 429) await setBreaker(supabaseService, addRaw);
+        if (addRes.status === 429) await setBreaker(supabaseService, addRes, addRaw);
         if (addRes.ok) {
           return NextResponse.json({ error: "Event bol zaregistrovaný na sledovanie, skúste znova neskôr" }, { status: 202 });
         }
@@ -180,7 +199,7 @@ export async function POST(request: NextRequest) {
       }
 
       if (eventRes.status === 429) {
-        await setBreaker(supabaseService, raw);
+        await setBreaker(supabaseService, eventRes, raw);
         if (cacheRow && cacheAgeMs < CACHE_MAX_MS) {
           return NextResponse.json({ ...cacheRow.payload, stale: true });
         }
@@ -194,25 +213,56 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: `TickSights ${eventRes.status}` }, { status: 502 });
     }
 
+    // 2) Log limity (len tieto hlavičky) + krátky blok pri nízkom dennom zvyšku
+    const tier = eventRes.headers.get("x-ratelimit-license-tier");
+    const dailyRemaining = eventRes.headers.get("x-ratelimit-daily-remaining");
+    const hourlyRemaining = eventRes.headers.get("x-ratelimit-hourly-remaining");
+    console.log("[ticksights] ratelimit tier:", tier, "daily-remaining:", dailyRemaining, "hourly-remaining:", hourlyRemaining);
+
+    const dailyRemainingNum = dailyRemaining !== null ? Number(dailyRemaining) : NaN;
+    if (Number.isFinite(dailyRemainingNum) && dailyRemainingNum < 5) {
+      const resetHeader = eventRes.headers.get("x-ratelimit-daily-reset");
+      const resetTs = resetHeader !== null ? Number(resetHeader) : NaN;
+      const blockedUntil = Number.isFinite(resetTs) && resetTs > 0
+        ? new Date(resetTs < 1e12 ? resetTs * 1000 : resetTs)
+        : nextMidnightBratislava();
+      await supabaseService.from("ticksights_state").upsert({ key: "ticksights", blocked_until: blockedUntil.toISOString() });
+      console.log("[ticksights] daily-remaining < 5, block until:", blockedUntil.toISOString());
+    }
+
+    // 3) /sales/development volaj len ak nie je zablokovaný
+    const devPromise: Promise<Response | null> = fetchDev
+      ? fetch(`${BASE}/event/${id}/sales/development`, { headers })
+      : Promise.resolve(null);
     const [avgPriceRes, salesRes, devRes] = await Promise.all([
       fetch(`${BASE}/event/${id}/avgprice`, { headers }),
       fetch(`${BASE}/event/${id}/sales?limit=50`, { headers }),
-      fetch(`${BASE}/event/${id}/sales/development`, { headers }),
+      devPromise,
     ]);
 
-    const [event, avgPrice, salesData, devData] = await Promise.all([
+    const [event, avgPrice, salesData] = await Promise.all([
       eventRes.json(),
       avgPriceRes.ok ? avgPriceRes.json() : [],
       salesRes.ok ? salesRes.json() : { sales: [] },
-      devRes.ok ? devRes.json() : { points: [] },
     ]);
+
+    let development: any[] = [];
+    if (devRes) {
+      if (devRes.status === 429) {
+        await setBreaker(supabaseService, devRes, await devRes.text().catch(() => ""), "development");
+        console.log("[ticksights] development 429, blocked until daily reset");
+      } else if (devRes.ok) {
+        const devData = await devRes.json();
+        development = devData.points ?? [];
+      }
+    }
 
     const result = {
       event,
       avgPrice,
       sales: salesData.sales ?? [],
       total_count: salesData.total_count ?? 0,
-      development: devData.points ?? [],
+      development,
     };
 
     // 2) Ulož celý vracaný objekt do cache
