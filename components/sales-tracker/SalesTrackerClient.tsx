@@ -7,10 +7,12 @@ import UpgradeModal from "@/components/ucet/UpgradeModal";
 export default function SalesTrackerClient() {
   const [url, setUrl] = useState("");
   const [loading, setLoading] = useState(false);
-  const [eventoryData, setEventoryData] = useState<any>(null);
-  const [ticksightsData, setTicksightsData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
-  const [activeTracker, setActiveTracker] = useState<"eventory" | "ticksights">("ticksights");
+  const [ticketClubData, setTicketClubData] = useState<any>(null);
+  const [ticketClubError, setTicketClubError] = useState<{ error: string; retryable: boolean; status: number } | null>(null);
+  const [fallbackActive, setFallbackActive] = useState<"none" | "ticksights" | "eventory">("none");
+  const [ticksightsData, setTicksightsData] = useState<any>(null);
+  const [eventoryData, setEventoryData] = useState<any>(null);
   const [isProUser, setIsProUser] = useState<boolean | null>(null);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
@@ -35,33 +37,95 @@ export default function SalesTrackerClient() {
     return () => window.removeEventListener("openUpgradeModal", handler);
   }, []);
 
+  function getEventId(): string | null {
+    const match = url.match(/E-(\d+)/i) || url.match(/\/(\d{7,})/);
+    return match ? match[1] : null;
+  }
+
+  function resetResults() {
+    setError(null);
+    setTicketClubData(null);
+    setTicketClubError(null);
+    setTicksightsData(null);
+    setEventoryData(null);
+    setFallbackActive("none");
+  }
+
   async function handleSearch() {
     if (!url.trim()) return;
     setLoading(true);
-    setError(null);
-    setEventoryData(null);
-    setTicksightsData(null);
+    resetResults();
 
     try {
-      // Only load TickSights automatically
-      const match = url.match(/E-(\d+)/i) || url.match(/\/(\d{7,})/);
-      if (match) {
-        const tsRes = await fetch("/api/ticksights", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ eventId: match[1] })
-        });
-        const tsJson = await tsRes.json();
-        if (tsJson.limitReached) {
-          setError(tsJson.error);
-          return;
-        }
-        if (tsRes.ok) setTicksightsData(tsJson);
-        else setError(tsJson.error);
+      const res = await fetch("/api/ticketclub-sales", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: url.trim() })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setTicketClubData(json);
+      } else if (json.retryable) {
+        setTicketClubError({ error: json.error ?? "Neznáma chyba", retryable: true, status: res.status });
+      } else {
+        setError(json.error ?? "Neznáma chyba");
+      }
+    } catch {
+      setTicketClubError({ error: "Chyba spojenia s TicketClub API", retryable: true, status: 0 });
+    } finally { setLoading(false); }
+  }
+
+  // Záložný zdroj: presne to, čo predtým robil handleSearch() pre TickSights
+  async function runTicksightsFallback() {
+    const match = getEventId();
+    if (!match) {
+      setError("Neplatný odkaz, vložte celý Viagogo odkaz na event");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const tsRes = await fetch("/api/ticksights", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventId: match })
+      });
+      const tsJson = await tsRes.json();
+      if (tsJson.limitReached) {
+        setError(tsJson.error);
+        return;
+      }
+      if (tsRes.ok) {
+        setTicksightsData(tsJson);
+        setFallbackActive("ticksights");
+      } else setError(tsJson.error);
+    } catch { setError("Chyba připojení"); }
+    finally { setLoading(false); }
+  }
+
+  // Eventory - nezmenená logika
+  async function runEventory() {
+    setLoading(true);
+    setFallbackActive("eventory");
+    try {
+      const res = await fetch("/api/sales-tracker", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: url.trim() })
+      });
+      const json = await res.json();
+      if (json.proRequired) {
+        setEventoryData(null);
+      } else if (res.ok) {
+        setEventoryData(json);
+      } else {
+        setError(json.error);
       }
     } catch { setError("Chyba připojení"); }
     finally { setLoading(false); }
   }
+
+  const hasResult = !!(ticketClubData || ticketClubError || ticksightsData || eventoryData);
 
   return (
     <div style={{ maxWidth: 900, margin: "0 auto", padding: "2rem 1rem", background: "#0a0a10", position: "relative" }}>
@@ -130,96 +194,287 @@ export default function SalesTrackerClient() {
         </button>
       </div>
 
-      {/* Error */}
+      {/* Error - len pre non-retryable chyby */}
       {error && !error.includes("server") && !error.includes("Server") && (
         <div style={{ background: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.3)", borderRadius: 12, padding: "1rem", color: "#f87171", marginBottom: "1.5rem" }}>
           {error}
         </div>
       )}
 
-      {/* Results */}
-      {(eventoryData || ticksightsData) && (
-        <>
-          {/* Tracker switcher */}
-          <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1.5rem" }}>
-            {[
-              { key: "ticksights", label: "Sales Tracker" },
-              { key: "eventory", label: "Sales Tracker (Eventory)" },
-            ].map(tab => (
-              <button
-                key={tab.key}
-                onClick={() => setActiveTracker(tab.key as any)}
-                style={{
-                  padding: "8px 18px", borderRadius: 10, fontSize: 13, fontWeight: 700,
-                  border: "1px solid",
-                  cursor: "pointer",
-                  background: activeTracker === tab.key ? "#ffffff" : "transparent",
-                  borderColor: activeTracker === tab.key ? "#ffffff" : "#2a2a2a",
-                  color: activeTracker === tab.key ? "#000000" : "#ededed",
-                }}
-              >
-                {tab.label}
-              </button>
-            ))}
+      {/* Žltý info box pri retryable chybe (namiesto červenej) */}
+      {ticketClubError?.retryable && (
+        <div style={{ background: "rgba(234,179,8,0.1)", border: "1px solid rgba(234,179,8,0.3)", borderRadius: 12, padding: "1rem", marginBottom: "1.5rem" }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: "#eab308", marginBottom: 6 }}>
+            Sales Tracker momentálne nedostupný? Skúsiť záložný zdroj
           </div>
+          <div style={{ fontSize: 12, color: "#ededed", marginBottom: 12 }}>{ticketClubError.error}</div>
+          <button
+            onClick={runTicksightsFallback}
+            style={{ padding: "0.6rem 1.25rem", background: "linear-gradient(135deg, #7b6cf6, #9d8ff7)", border: "none", borderRadius: 10, color: "#fff", fontWeight: 700, fontSize: 13, cursor: "pointer" }}
+          >
+            Skúsiť záložný zdroj
+          </button>
+        </div>
+      )}
 
-          {activeTracker === "eventory" && (
-            <div style={{
-              background: "rgba(234,179,8,0.1)",
-              border: "1px solid rgba(234,179,8,0.3)",
-              borderRadius: 10,
-              padding: "0.75rem 1rem",
-              marginBottom: "1rem",
-              fontSize: 12,
-              color: "#eab308",
-            }}>
-              ⚠️ Sales Tracker od Eventory může být méně spolehlivý — data nemusí být vždy aktuální.
-            </div>
-          )}
+      {/* Results */}
+      {hasResult && (
+        <>
+          {/* Primárny zdroj: TicketClub */}
+          {ticketClubData && <TicketClubSection data={ticketClubData} />}
 
-          {activeTracker === "eventory" && !eventoryData && !isProUser && (
+          {/* Záložný zdroj: TickSights */}
+          {fallbackActive === "ticksights" && <TickSightsSection data={ticksightsData} />}
+
+          {/* Záložný zdroj: Eventory */}
+          {fallbackActive === "eventory" && !eventoryData && !isProUser && (
             <div style={{ background: "rgba(168,85,247,0.1)", border: "1px solid rgba(168,85,247,0.3)", borderRadius: 12, padding: "1.5rem", textAlign: "center", marginTop: "1rem", marginBottom: "1rem" }}>
               <div style={{ fontSize: 32, marginBottom: "0.5rem" }}>🔒</div>
               <div style={{ fontSize: 14, fontWeight: 700, color: "#a855f7", marginBottom: 4 }}>Sales Tracker od Eventory</div>
               <div style={{ fontSize: 13, color: "#ededed" }}>Dostupné pouze v PRO plánu.</div>
             </div>
           )}
+          {fallbackActive === "eventory" && <EventorySection data={eventoryData} />}
 
-          {activeTracker === "eventory" && !eventoryData && (
-            <div style={{ textAlign: "center", padding: "2rem" }}>
-              <button
-                onClick={async () => {
-                  setLoading(true);
-                  try {
-                    const res = await fetch("/api/sales-tracker", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ url: url.trim() })
-                    });
-                    const json = await res.json();
-                    if (json.proRequired) {
-                      setEventoryData(null);
-                    } else if (res.ok) {
-                      setEventoryData(json);
-                    } else {
-                      setError(json.error);
-                    }
-                  } catch { setError("Chyba připojení"); }
-                  finally { setLoading(false); }
-                }}
-                style={{ padding: "0.75rem 1.5rem", background: "linear-gradient(135deg, #ffffff, #a0a0a0)", border: "none", borderRadius: 10, color: "#000", fontWeight: 700, fontSize: 14, cursor: "pointer" }}
-              >
-                Vyhledat v Eventory
-              </button>
-            </div>
-          )}
-
-          {activeTracker === "eventory" && <EventorySection data={eventoryData} />}
-          {activeTracker === "ticksights" && <TickSightsSection data={ticksightsData} />}
+          {/* Eventory tlačidlo - vždy dostupné pod výsledkami */}
+          <div style={{ marginTop: "1.5rem", textAlign: "center" }}>
+            <button
+              onClick={runEventory}
+              style={{ padding: "0.5rem 1rem", background: "transparent", border: "1px solid #2a2a2a", borderRadius: 10, color: "#ededed", fontWeight: 700, fontSize: 12, cursor: "pointer" }}
+            >
+              Vyhledat v Eventory
+            </button>
+          </div>
         </>
       )}
       {showUpgradeModal && <UpgradeModal onClose={() => setShowUpgradeModal(false)} />}
     </div>
+  );
+}
+
+/* ─── TicketClub Section ───────────────────────────────────────────── */
+function TicketClubSection({ data }: { data: any }) {
+  const [activeChart, setActiveChart] = useState<"sold" | "avg_price" | "timeline">("sold");
+
+  const d = data?.data ?? {};
+  const cached: boolean = data?.cached === true;
+  const ev = d.event ?? d;
+
+  const totals = d.totals ?? {};
+  const last24h = d.last_24h ?? {};
+  const last7d = d.last_7d ?? {};
+  const blocks: any[] = d.blocks ?? [];
+  const lastSales: any[] = d.last_sales ?? [];
+  const charts = d.charts ?? {};
+
+  function fmt(v: any, dec = 0) {
+    if (v == null) return "—";
+    return Number(v).toLocaleString("cs-CZ", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  }
+
+  // Podpora "DD/MM/YYYY HH:MM:SS" aj ISO
+  function parseDate(v: any): Date | null {
+    if (!v) return null;
+    const s = String(v).trim();
+    const m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+    if (m) {
+      return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4] ?? 0), Number(m[5] ?? 0), Number(m[6] ?? 0));
+    }
+    const dt = new Date(s);
+    return isNaN(dt.getTime()) ? null : dt;
+  }
+
+  function fmtDate(v: any, withTime = false) {
+    const dt = parseDate(v);
+    if (!dt) return v ?? "—";
+    return dt.toLocaleDateString("cs-CZ", withTime
+      ? { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }
+      : { day: "numeric", month: "long", year: "numeric" });
+  }
+
+  const currency = d.currency ?? ev.currency ?? "EUR";
+  const prices = lastSales.map((s: any) => Number(s.price)).filter((n: number) => !isNaN(n));
+  const lowestPrice = prices.length ? Math.min(...prices) : null;
+  const highestPrice = prices.length ? Math.max(...prices) : null;
+  const totalVolume = lastSales.reduce((acc: number, s: any) => acc + (Number(s.price) || 0) * (Number(s.tickets ?? s.quantity ?? s.qty) || 0), 0);
+
+  const stats = [
+    { label: "CELKOVÝ POČET PRODEJŮ", value: fmt(totals.sales) },
+    { label: "PRODANÝCH LÍSTKŮ", value: fmt(totals.tickets_sold) },
+    { label: "PRODÁNO ZA 24H (KS)", value: fmt(last24h.tickets_sold), color: "#4ade80" },
+    { label: "DOSTUPNÝCH LÍSTKŮ", value: fmt(totals.available_tickets) },
+    { label: "PRŮMĚRNÁ CENA PRODEJE", value: totals.avg_price != null ? `${fmt(totals.avg_price, 2)} ${currency}` : "—" },
+    { label: "ZA 7 DNÍ (PRODEJE)", value: fmt(last7d.sales) },
+    { label: "ZA 7 DNÍ (KS)", value: fmt(last7d.tickets_sold) },
+    { label: "ZA 7 DNÍ (PRŮM. CENA)", value: last7d.avg_price != null ? `${fmt(last7d.avg_price, 2)} ${currency}` : "—" },
+    { label: "NEJNIŽŠÍ CENA (Z PRODEJŮ)", value: lowestPrice != null ? `${fmt(lowestPrice, 2)} ${currency}` : "—" },
+    { label: "NEJVYŠŠÍ PRODEJNÍ CENA", value: highestPrice != null ? `${fmt(highestPrice, 2)} ${currency}` : "—" },
+    { label: "CELKOVÝ OBJEM", value: totalVolume > 0 ? `${fmt(totalVolume, 2)} ${currency}` : "—" },
+  ];
+
+  const blockData = blocks.map((b: any) => ({
+    block: b.block ?? b.name ?? b.section ?? "—",
+    sold_tickets: Number(b.tickets_sold ?? b.tickets ?? 0),
+    avg_price: Number(b.avg_price ?? b.price ?? 0),
+  }));
+
+  // Časový vývoj: spojenie charts.daily_sales[] + charts.daily_avg_price[] podľa dňa
+  const timelineData = (() => {
+    const salesArr: any[] = charts.daily_sales ?? [];
+    const priceArr: any[] = charts.daily_avg_price ?? [];
+    const keys = new Set<string>();
+    const salesMap = new Map<string, number>();
+    const priceMap = new Map<string, number>();
+    salesArr.forEach((it: any) => {
+      const k = String(it.day ?? it.date ?? "");
+      if (!k) return;
+      keys.add(k);
+      salesMap.set(k, Number(it.tickets ?? it.sales ?? it.value ?? 0));
+    });
+    priceArr.forEach((it: any) => {
+      const k = String(it.day ?? it.date ?? "");
+      if (!k) return;
+      keys.add(k);
+      priceMap.set(k, Number(it.avg_price ?? it.price ?? it.value ?? 0));
+    });
+    return Array.from(keys).sort().map(k => ({
+      date: fmtDate(k),
+      tickets: salesMap.get(k) ?? 0,
+      avg_price: priceMap.get(k) ?? 0,
+    }));
+  })();
+
+  if (!data || !d || Object.keys(d).length === 0) {
+    return (
+      <div style={{ background: "rgba(234,179,8,0.1)", border: "1px solid rgba(234,179,8,0.3)", borderRadius: 12, padding: "1rem", color: "#eab308" }}>
+        TicketClub nevrátil žiadne dáta pre tento event.
+      </div>
+    );
+  }
+
+  const chartData = activeChart === "timeline" ? timelineData : blockData;
+  const dataKey = activeChart === "timeline" ? "tickets" : activeChart === "avg_price" ? "avg_price" : "sold_tickets";
+  const xKey = activeChart === "timeline" ? "date" : "block";
+
+  return (
+    <>
+      {/* Event header */}
+      <div style={{ background: "#111", border: "1px solid #1a1a1a", borderRadius: 16, padding: "1.5rem", marginBottom: "1.5rem" }}>
+        <div style={{ fontSize: "1.25rem", fontWeight: 800, color: "#fff", marginBottom: 4 }}>{ev.title ?? "Neznámy event"}</div>
+        {(ev.venue || ev.performer) && (
+          <div style={{ fontSize: 13, color: "#ededed" }}>
+            {ev.venue}{ev.venue && ev.performer ? " · " : ""}{ev.performer}
+          </div>
+        )}
+        {ev.date && <div style={{ fontSize: 13, color: "#ededed", marginTop: 2 }}>{fmtDate(ev.date, true)}</div>}
+        <div style={{ display: "flex", gap: 16, flexWrap: "wrap" as const, marginTop: 8 }}>
+          {d.tracked_since && <div style={{ fontSize: 11, color: "#525252" }}>Sledované od: {fmtDate(d.tracked_since, true)}</div>}
+          {d.last_sales_check && (
+            <div style={{ fontSize: 11, color: "#525252", display: "flex", alignItems: "center", gap: 6 }}>
+              Posledná kontrola: {fmtDate(d.last_sales_check, true)}
+              {cached && (
+                <span style={{ background: "rgba(123,108,246,0.2)", border: "1px solid rgba(123,108,246,0.4)", color: "#a89bff", fontSize: 10, fontWeight: 700, padding: "1px 6px", borderRadius: 6 }}>z cache</span>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* AI summary */}
+      {d.ai_summary && (
+        <div style={{ background: "rgba(123,108,246,0.1)", border: "1px solid rgba(123,108,246,0.3)", borderRadius: 12, padding: "1rem", color: "#ededed", fontSize: 13, marginBottom: "1.5rem" }}>
+          {d.ai_summary}
+        </div>
+      )}
+
+      {/* Stats grid */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "0.75rem", marginBottom: "1.5rem" }}>
+        {stats.map((stat, i) => (
+          <div key={i} style={{ background: "#111", border: "1px solid #1a1a1a", borderRadius: 12, padding: "1rem 1.25rem" }}>
+            <div style={{ fontSize: 10, color: "#ededed", letterSpacing: "0.08em", marginBottom: 6 }}>{stat.label}</div>
+            <div style={{ fontSize: "1.25rem", fontWeight: 800, color: (stat as any).color ?? "#fff" }}>{stat.value}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Chart */}
+      {(blockData.length > 0 || timelineData.length > 0) && (
+        <div style={{ background: "#111", border: "1px solid #1a1a1a", borderRadius: 16, padding: "1.5rem", marginBottom: "1.5rem" }}>
+          <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1.25rem", flexWrap: "wrap" as const }}>
+            {([
+              { key: "sold", label: "Prodeje v sektorech" },
+              { key: "avg_price", label: "Prům. cena" },
+              { key: "timeline", label: "Časový vývoj" },
+            ] as const).map(tab => (
+              <button
+                key={tab.key}
+                onClick={() => setActiveChart(tab.key)}
+                style={{ padding: "5px 12px", borderRadius: 8, fontSize: 11, fontWeight: 700, border: "1px solid", cursor: "pointer", background: activeChart === tab.key ? "#ffffff" : "transparent", borderColor: activeChart === tab.key ? "#ffffff" : "#2a2a2a", color: activeChart === tab.key ? "#000000" : "#ededed" }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <ResponsiveContainer width="100%" height={240}>
+            <BarChart data={chartData} margin={{ top: 5, right: 10, left: 0, bottom: activeChart === "timeline" ? 0 : 60 }}>
+              <XAxis
+                dataKey={xKey}
+                tick={{ fill: "#525252", fontSize: 10 }}
+                axisLine={false}
+                tickLine={false}
+                {...(activeChart === "timeline" ? {} : { angle: -45, textAnchor: "end" as const })}
+              />
+              <YAxis
+                tick={{ fill: "#525252", fontSize: 10 }}
+                axisLine={false}
+                tickLine={false}
+                width={activeChart === "timeline" ? 45 : 55}
+                tickFormatter={v => activeChart === "avg_price" ? `${v} ${currency}` : fmt(v)}
+              />
+              <Tooltip
+                contentStyle={{ background: "#111", border: "1px solid rgba(123,108,246,0.2)", borderRadius: 8, fontSize: 12 }}
+                labelStyle={{ color: "#fff" }}
+                formatter={(v: any) => activeChart === "avg_price" ? [`${fmt(v, 2)} ${currency}`, ""] : [fmt(v), ""]}
+              />
+              <Bar dataKey={dataKey} fill="#4ade80" radius={[3, 3, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+
+      {/* Sales history */}
+      {lastSales.length > 0 && (
+        <div style={{ background: "#111", border: "1px solid #1a1a1a", borderRadius: 16, padding: "1.5rem", marginBottom: "1.5rem" }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: "#fff", marginBottom: "1rem" }}>HISTORIE PRODEJŮ</div>
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+              <thead>
+                <tr>
+                  {["Blok", "Kategória", "Rad", "Počet", "Cena", "Dátum"].map(h => (
+                    <th key={h} style={{ padding: "8px 12px", textAlign: "left", color: "#ededed", borderBottom: "1px solid #1a1a1a", fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {[...lastSales].sort((a: any, b: any) =>
+                  (parseDate(b.date)?.getTime() ?? 0) - (parseDate(a.date)?.getTime() ?? 0)
+                ).map((sale: any, i: number) => (
+                  <tr key={i} style={{ borderBottom: "1px solid #0d0d0d" }}>
+                    <td style={{ padding: "8px 12px", color: "#ededed" }}>{sale.block ?? "—"}</td>
+                    <td style={{ padding: "8px 12px", color: "#ededed" }}>{sale.category ?? "—"}</td>
+                    <td style={{ padding: "8px 12px", color: "#ededed" }}>{sale.row ?? "—"}</td>
+                    <td style={{ padding: "8px 12px", color: "#fff" }}>{sale.tickets ?? sale.quantity ?? "—"}</td>
+                    <td style={{ padding: "8px 12px", color: "#4ade80", fontWeight: 700 }}>{sale.price != null ? `${fmt(sale.price, 2)} ${sale.currency ?? currency}` : "—"}</td>
+                    <td style={{ padding: "8px 12px", color: "#525252" }}>{fmtDate(sale.date, true)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
