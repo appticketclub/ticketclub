@@ -742,10 +742,24 @@ export default function EvidenceTab() {
                   Zmeniť / odpojiť Sheet
                 </button>
               </div>
-              <div style={{ width: "100%" }}>
+              <div style={{
+                width: "100%",
+                height: "85vh",
+                overflow: "hidden",
+                position: "relative",
+                border: "1px solid #1a1a1a",
+                borderRadius: 12,
+              }}>
                 <iframe
                   src={`https://docs.google.com/spreadsheets/d/${sheetId}/edit?usp=sharing&widget=true&headers=false`}
-                  style={{ width: "100%", height: "85vh", border: "1px solid #1a1a1a", borderRadius: 12, display: "block" }}
+                  style={{
+                    position: "absolute",
+                    top: -100,
+                    left: 0,
+                    width: "100%",
+                    height: "calc(85vh + 100px)",
+                    border: "none",
+                  }}
                   allowFullScreen
                 />
               </div>
