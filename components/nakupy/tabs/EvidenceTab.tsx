@@ -754,10 +754,10 @@ export default function EvidenceTab() {
                   src={`https://docs.google.com/spreadsheets/d/${sheetId}/edit?usp=sharing&widget=true&headers=false`}
                   style={{
                     position: "absolute",
-                    top: -45,
+                    top: -62,
                     left: 0,
                     width: "100%",
-                    height: "calc(85vh + 45px)",
+                    height: "calc(85vh + 62px)",
                     border: "none",
                   }}
                   allowFullScreen
