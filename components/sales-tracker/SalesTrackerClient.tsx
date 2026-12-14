@@ -369,7 +369,7 @@ function TicketClubSection({ data }: { data: any }) {
       const k = String(it.day ?? it.date ?? "");
       if (!k) return;
       keySet.add(k);
-      salesMap.set(k, Number(it.tickets ?? it.sales ?? it.value ?? 0));
+      salesMap.set(k, Number(it.daily_sales ?? it.tickets ?? it.sales ?? it.value ?? 0));
     });
     priceArr.forEach((it: any) => {
       const k = String(it.day ?? it.date ?? "");
