@@ -721,12 +721,12 @@ export default function EvidenceTab() {
       </div>
 
       {mode === "sheets" && (
-        <div style={{ maxWidth: 900 }}>
+        <div style={{ width: "100%" }}>
           {sheetLoading ? (
             <div style={{ color: "#ededed", fontSize: 14 }}>Načítání...</div>
           ) : sheetUrl && sheetId ? (
             <>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1rem", flexWrap: "wrap" as const }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", marginBottom: "1rem", flexWrap: "wrap" as const }}>
                 <a
                   href={sheetUrl}
                   target="_blank"
@@ -737,16 +737,18 @@ export default function EvidenceTab() {
                 </a>
                 <button
                   onClick={disconnectSheet}
-                  style={{ marginLeft: "auto", padding: "6px 14px", fontSize: 12, fontWeight: 700, background: "transparent", border: "1px solid #2a2a2a", borderRadius: 10, color: "#ededed", cursor: "pointer" }}
+                  style={{ padding: "6px 14px", fontSize: 12, fontWeight: 700, background: "transparent", border: "1px solid #2a2a2a", borderRadius: 10, color: "#ededed", cursor: "pointer" }}
                 >
                   Zmeniť / odpojiť Sheet
                 </button>
               </div>
-              <iframe
-                src={`https://docs.google.com/spreadsheets/d/${sheetId}/edit?usp=sharing&rm=minimal&widget=true&headers=false`}
-                style={{ width: "100%", height: "75vh", border: "1px solid #1a1a1a", borderRadius: 12 }}
-                allowFullScreen
-              />
+              <div style={{ width: "100%" }}>
+                <iframe
+                  src={`https://docs.google.com/spreadsheets/d/${sheetId}/edit?usp=sharing&widget=true&headers=false`}
+                  style={{ width: "100%", height: "85vh", border: "1px solid #1a1a1a", borderRadius: 12, display: "block" }}
+                  allowFullScreen
+                />
+              </div>
               <p style={{ fontSize: 12, color: "#525252", marginTop: "0.75rem" }}>
                 Táto tabuľka je tvoj vlastný Google Sheet — zmeny sa ukladajú priamo do neho, appka do nej nezasahuje.
               </p>
