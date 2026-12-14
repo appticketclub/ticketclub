@@ -10,6 +10,7 @@ export default function SalesTrackerClient() {
   const [error, setError] = useState<string | null>(null);
   const [ticketClubData, setTicketClubData] = useState<any>(null);
   const [ticketClubError, setTicketClubError] = useState<{ error: string; retryable: boolean } | null>(null);
+  const [showSlowHint, setShowSlowHint] = useState(false);
   const [showFallbackChooser, setShowFallbackChooser] = useState(false);
   const [activeTracker, setActiveTracker] = useState<"ticksights" | "eventory">("ticksights");
   const [ticksightsData, setTicksightsData] = useState<any>(null);
@@ -58,6 +59,9 @@ export default function SalesTrackerClient() {
     setLoading(true);
     resetResults();
 
+    // Po 5s zobraz hint, že nový event sa môže načítavať dlhšie
+    const slowTimer = setTimeout(() => setShowSlowHint(true), 5000);
+
     try {
       // Primárny zdroj: TicketClub API
       const res = await fetch("/api/ticketclub-sales", {
@@ -76,7 +80,11 @@ export default function SalesTrackerClient() {
       }
     } catch {
       setTicketClubError({ error: "Chyba spojenia s TicketClub API", retryable: true });
-    } finally { setLoading(false); }
+    } finally {
+      clearTimeout(slowTimer);
+      setShowSlowHint(false);
+      setLoading(false);
+    }
   }
 
   // Záložný zdroj TickSights: rovnaký flow, aký predtým robil handleSearch()
@@ -180,6 +188,13 @@ export default function SalesTrackerClient() {
           {loading ? "Načítávám..." : "Vyhledat"}
         </button>
       </div>
+
+      {/* Slow-loading hint (nový event sa môže načítavať dlhšie) */}
+      {loading && showSlowHint && (
+        <div style={{ fontSize: 12, color: "#a0a0a0", marginTop: "0.5rem" }}>
+          Načítavanie môže trvať až 1-2 minúty pri novom evente...
+        </div>
+      )}
 
       {/* Error - non-retryable (červená) a chyby záložného zdroja */}
       {error && !error.includes("server") && !error.includes("Server") && (
@@ -318,10 +333,13 @@ function TicketClubSection({ data }: { data: any }) {
     return isNaN(t) ? 0 : t;
   }
 
-  const prices = lastSales.map((s: any) => Number(s.price)).filter((n: number) => !isNaN(n));
+  // 0€ predaje (bonus/darované lístky) sa neráta do cenových štatistík
+  const prices = lastSales.map((s: any) => Number(s.price)).filter((n: number) => !isNaN(n) && n > 0);
   const lowestPrice = prices.length ? Math.min(...prices) : null;
   const highestPrice = prices.length ? Math.max(...prices) : null;
-  const totalVolume = lastSales.reduce((acc: number, s: any) => acc + (Number(s.price) || 0) * (Number(s.tickets) || 0), 0);
+  const totalVolume = lastSales
+    .filter((s: any) => (Number(s.price) || 0) > 0)
+    .reduce((acc: number, s: any) => acc + (Number(s.price) || 0) * (Number(s.tickets) || 0), 0);
 
   const stats = [
     { label: "CELKOVÝ POČET PRODEJŮ", value: fmt(totals.sales) },

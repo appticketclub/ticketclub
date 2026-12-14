@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
 const TICKETCLUB_API_KEY = process.env.TICKETCLUB_API_KEY;
-const BASE = "https://api.ticketclub.vip";
+const BASE = "https://sales-api.ticketclub.vip";
+const TIMEOUT_MS = 4 * 60 * 1000; // 4 minúty — nový event sa na ich strane môže načítavať 1-2 min
 
 // Extrakcia event ID z URL alebo priamo z eventId (rovnako ako frontend)
 function extractEventId(value: string): string | null {
@@ -43,9 +44,12 @@ export async function POST(request: NextRequest) {
   try {
     const res = await fetch(target, {
       headers: {
+        // Kľúč posielame v oboch hlavičkách naraz
         "Authorization": `Bearer ${TICKETCLUB_API_KEY}`,
+        "x-api-key": TICKETCLUB_API_KEY,
         "Accept": "application/json",
       },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
 
     if (res.ok) {
@@ -83,14 +87,18 @@ export async function POST(request: NextRequest) {
       // temporarily_unavailable
       return NextResponse.json({ error: "TicketClub Sales Tracker je dočasne nedostupný", retryable: true }, { status: 503 });
     }
-    if (res.status === 502 || res.status === 504) {
-      // fetch_failed / timeout
+    if (res.status === 502 || res.status === 504 || res.status === 500) {
+      // fetch_failed / timeout / internal_error
       return NextResponse.json({ error: "TicketClub Sales Tracker neodpovedá", retryable: true }, { status: 502 });
     }
 
     // Ostatné neočakávané chyby
     return NextResponse.json({ error: "TicketClub Sales Tracker neodpovedá", retryable: true }, { status: 502 });
-  } catch {
+  } catch (err: any) {
+    // Rozlíš timeout od bežnej sieťovej chyby
+    if (err?.name === "TimeoutError" || err?.name === "AbortError") {
+      return NextResponse.json({ error: "TicketClub Sales Tracker spracováva event dlhšie než zvyčajne, skúste znova neskôr", retryable: true }, { status: 502 });
+    }
     // network error / exception
     return NextResponse.json({ error: "Chyba spojenia s TicketClub API", retryable: true }, { status: 502 });
   }
