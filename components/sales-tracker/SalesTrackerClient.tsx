@@ -307,7 +307,7 @@ export default function SalesTrackerClient() {
 
 /* ─── TicketClub Section ───────────────────────────────────────────── */
 function TicketClubSection({ data }: { data: any }) {
-  const [activeChart, setActiveChart] = useState<"sold" | "avg_price" | "timeline">("sold");
+  const [activeChart, setActiveChart] = useState<"sold" | "avg_price" | "timeline">("timeline");
 
   const d = data?.data ?? {};
   const cached: boolean = data?.cached === true;
@@ -442,9 +442,9 @@ function TicketClubSection({ data }: { data: any }) {
         <div style={{ background: "#111", border: "1px solid #1a1a1a", borderRadius: 16, padding: "1.5rem", marginBottom: "1.5rem" }}>
           <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1.25rem", flexWrap: "wrap" as const }}>
             {([
+              { key: "timeline", label: "Časový vývoj" },
               { key: "sold", label: "Prodeje v sektorech" },
               { key: "avg_price", label: "Prům. cena prodeje" },
-              { key: "timeline", label: "Časový vývoj" },
             ] as const).map(tab => (
               <button
                 key={tab.key}
