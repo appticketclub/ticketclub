@@ -135,6 +135,75 @@ export default function EvidenceTab() {
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [showFilters, setShowFilters] = useState(false);
 
+  // Alternate evidence mode (own Google Sheet)
+  const [mode, setMode] = useState<"app" | "sheets">("app");
+  const [sheetUrl, setSheetUrl] = useState<string | null>(null);
+  const [sheetId, setSheetId] = useState<string | null>(null);
+  const [sheetLoading, setSheetLoading] = useState(false);
+  const [sheetInput, setSheetInput] = useState("");
+  const [sheetError, setSheetError] = useState("");
+  const [connectingSheet, setConnectingSheet] = useState(false);
+
+  useEffect(() => {
+    const saved = localStorage.getItem("evidence_mode");
+    if (saved === "app" || saved === "sheets") setMode(saved);
+  }, []);
+
+  useEffect(() => {
+    if (mode !== "sheets") return;
+    let cancelled = false;
+    setSheetLoading(true);
+    fetch("/api/evidence-sheet")
+      .then(r => r.json())
+      .then(d => {
+        if (cancelled) return;
+        setSheetUrl(d?.sheet_url ?? null);
+        setSheetId(d?.sheet_id ?? null);
+      })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setSheetLoading(false); });
+    return () => { cancelled = true; };
+  }, [mode]);
+
+  function switchMode(next: "app" | "sheets") {
+    setMode(next);
+    localStorage.setItem("evidence_mode", next);
+  }
+
+  async function connectSheet() {
+    setSheetError("");
+    setConnectingSheet(true);
+    try {
+      const res = await fetch("/api/evidence-sheet", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: sheetInput }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setSheetError(data?.error ?? "Nepodarilo sa pripojiť Sheet");
+        return;
+      }
+      setSheetUrl(sheetInput);
+      setSheetId(data?.sheet_id ?? null);
+      setSheetInput("");
+    } catch {
+      setSheetError("Nepodarilo sa pripojiť Sheet");
+    } finally {
+      setConnectingSheet(false);
+    }
+  }
+
+  async function disconnectSheet() {
+    try {
+      await fetch("/api/evidence-sheet", { method: "DELETE" });
+    } catch {}
+    setSheetUrl(null);
+    setSheetId(null);
+    setSheetInput("");
+    setSheetError("");
+  }
+
   async function loadData() {
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -614,17 +683,106 @@ export default function EvidenceTab() {
     );
   }
 
-  if (loading) return <div style={{ color: "#ededed", fontSize: 14 }}>Načítání...</div>;
+  if (loading && mode === "app") return <div style={{ color: "#ededed", fontSize: 14 }}>Načítání...</div>;
 
   return (
     <div>
       {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.5rem" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.5rem", flexWrap: "wrap" as const, gap: "0.75rem" }}>
         <div>
           <h1 style={{ fontSize: "1.5rem", fontWeight: 700, color: "#fff", marginBottom: "0.25rem" }}>Evidence</h1>
         </div>
+        <div style={{ display: "flex", gap: "0.5rem" }}>
+          {([
+            { key: "app", label: "Evidencia" },
+            { key: "sheets", label: "Google Sheets" },
+          ] as const).map(t => (
+            <button
+              key={t.key}
+              onClick={() => switchMode(t.key)}
+              style={{
+                padding: "6px 14px",
+                borderRadius: 10,
+                fontSize: 12,
+                fontWeight: 700,
+                letterSpacing: "0.03em",
+                border: "1px solid",
+                cursor: "pointer",
+                background: mode === t.key ? "#ffffff" : "#111111",
+                borderColor: mode === t.key ? "#ffffff" : "#2a2a2a",
+                color: mode === t.key ? "#000000" : "#ededed",
+                transition: "all 0.15s",
+              }}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
+      {mode === "sheets" && (
+        <div style={{ maxWidth: 900 }}>
+          {sheetLoading ? (
+            <div style={{ color: "#ededed", fontSize: 14 }}>Načítání...</div>
+          ) : sheetUrl && sheetId ? (
+            <>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1rem", flexWrap: "wrap" as const }}>
+                <a
+                  href={sheetUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ fontSize: 13, fontWeight: 600, color: "#4ade80", textDecoration: "none" }}
+                >
+                  Otvoriť v novom okne ↗
+                </a>
+                <button
+                  onClick={disconnectSheet}
+                  style={{ marginLeft: "auto", padding: "6px 14px", fontSize: 12, fontWeight: 700, background: "transparent", border: "1px solid #2a2a2a", borderRadius: 10, color: "#ededed", cursor: "pointer" }}
+                >
+                  Zmeniť / odpojiť Sheet
+                </button>
+              </div>
+              <iframe
+                src={`https://docs.google.com/spreadsheets/d/${sheetId}/edit?usp=sharing&rm=minimal&widget=true&headers=false`}
+                style={{ width: "100%", height: "75vh", border: "1px solid #1a1a1a", borderRadius: 12 }}
+                allowFullScreen
+              />
+              <p style={{ fontSize: 12, color: "#525252", marginTop: "0.75rem" }}>
+                Táto tabuľka je tvoj vlastný Google Sheet — zmeny sa ukladajú priamo do neho, appka do nej nezasahuje.
+              </p>
+            </>
+          ) : (
+            <div style={{ background: "#111111", border: "1px solid #1a1a1a", borderRadius: 16, padding: "1.5rem", maxWidth: 640 }}>
+              <h2 style={{ fontSize: "1.05rem", fontWeight: 700, color: "#fff", marginBottom: "0.5rem" }}>Pripojiť Google Sheets</h2>
+              <p style={{ fontSize: 13, color: "#ededed", lineHeight: 1.5, marginBottom: "1.25rem" }}>
+                Vlož odkaz na svoj Google Sheet. Dôležité: v Sheete klikni na Zdieľať → zmeň na „Ktokoľvek s odkazom“ → nastav oprávnenie na „Editor“, inak sa tabuľka nenačíta.
+              </p>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" as const }}>
+                <input
+                  type="text"
+                  placeholder="https://docs.google.com/spreadsheets/d/..."
+                  value={sheetInput}
+                  onChange={e => setSheetInput(e.target.value)}
+                  onKeyDown={e => { if (e.key === "Enter") connectSheet(); }}
+                  style={{ flex: 1, minWidth: 240, padding: "0.6rem 1rem", background: "#0a0a0a", border: "1px solid #2a2a2a", borderRadius: 10, color: "#fff", fontSize: 13, outline: "none" }}
+                />
+                <button
+                  onClick={connectSheet}
+                  disabled={connectingSheet}
+                  style={{ padding: "0.6rem 1.25rem", fontSize: 13, fontWeight: 700, background: "linear-gradient(135deg, #ffffff, #a0a0a0)", border: "none", borderRadius: 10, color: "#000", cursor: "pointer", whiteSpace: "nowrap" as const }}
+                >
+                  {connectingSheet ? "Pripájam..." : "Pripojiť"}
+                </button>
+              </div>
+              {sheetError && (
+                <div style={{ fontSize: 12, color: "#f87171", marginTop: "0.5rem" }}>{sheetError}</div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {mode === "app" && (<>
       {/* Search + actions bar */}
       <div style={{
         display: "flex",
@@ -1840,6 +1998,7 @@ Zisk: ${bannerRow.profit ? Number(bannerRow.profit).toLocaleString("cs-CZ", { mi
           </div>
         </>
       )}
+      </>)}
     </div>
   );
 }
