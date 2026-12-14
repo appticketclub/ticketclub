@@ -422,8 +422,28 @@ function TicketClubSection({ data }: { data: any }) {
 
       {/* AI summary */}
       {d.ai_summary && (
-        <div style={{ background: "rgba(123,108,246,0.1)", border: "1px solid rgba(123,108,246,0.3)", borderRadius: 12, padding: "1rem", color: "#ededed", fontSize: 13, marginBottom: "1.5rem" }}>
-          {d.ai_summary}
+        <div style={{ background: "rgba(123,108,246,0.08)", border: "1px solid rgba(123,108,246,0.2)", borderRadius: 12, padding: "0.9rem 1.1rem", marginBottom: "1.5rem" }}>
+          <div style={{ fontSize: 12, color: "#ededed", lineHeight: 1.5, marginBottom: "0.6rem" }}>
+            {d.ai_summary}
+          </div>
+          <button
+            onClick={() => {
+              const encoded = encodeURIComponent(d.ai_summary);
+              window.open(`https://translate.google.com/?sl=en&tl=cs&text=${encoded}&op=translate`, "_blank");
+            }}
+            style={{
+              padding: "4px 10px",
+              background: "transparent",
+              border: "1px solid rgba(123,108,246,0.3)",
+              borderRadius: 8,
+              color: "#a78bfa",
+              fontWeight: 700,
+              fontSize: 11,
+              cursor: "pointer",
+            }}
+          >
+            Přeložit
+          </button>
         </div>
       )}
 
