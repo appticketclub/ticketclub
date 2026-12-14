@@ -694,8 +694,8 @@ export default function EvidenceTab() {
         </div>
         <div style={{ display: "flex", gap: "0.5rem" }}>
           {([
-            { key: "app", label: "Evidencia" },
-            { key: "sheets", label: "Google Sheets" },
+            { key: "app", label: "Evidence" },
+            { key: "sheets", label: "Sheets" },
           ] as const).map(t => (
             <button
               key={t.key}
@@ -726,20 +726,21 @@ export default function EvidenceTab() {
             <div style={{ color: "#ededed", fontSize: 14 }}>Načítání...</div>
           ) : sheetUrl && sheetId ? (
             <>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", marginBottom: "1rem", flexWrap: "wrap" as const }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.5rem", marginBottom: "1rem", flexWrap: "wrap" as const }}>
                 <a
                   href={sheetUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{ fontSize: 13, fontWeight: 600, color: "#4ade80", textDecoration: "none" }}
+                  title="Otevřít v novém okně"
+                  style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 32, height: 32, fontSize: 15, fontWeight: 700, background: "transparent", border: "1px solid #2a2a2a", borderRadius: 10, color: "#4ade80", cursor: "pointer", textDecoration: "none" }}
                 >
-                  Otvoriť v novom okne ↗
+                  ↗
                 </a>
                 <button
                   onClick={disconnectSheet}
                   style={{ padding: "6px 14px", fontSize: 12, fontWeight: 700, background: "transparent", border: "1px solid #2a2a2a", borderRadius: 10, color: "#ededed", cursor: "pointer" }}
                 >
-                  Zmeniť / odpojiť Sheet
+                  Změnit / odpojit Sheet
                 </button>
               </div>
               <div style={{
@@ -764,14 +765,14 @@ export default function EvidenceTab() {
                 />
               </div>
               <p style={{ fontSize: 12, color: "#525252", marginTop: "0.75rem" }}>
-                Táto tabuľka je tvoj vlastný Google Sheet — zmeny sa ukladajú priamo do neho, appka do nej nezasahuje.
+                Tato tabulka je tvoje vlastní Google Sheet — změny se ukládají přímo do něj, appka do něj nezasahuje.
               </p>
             </>
           ) : (
             <div style={{ background: "#111111", border: "1px solid #1a1a1a", borderRadius: 16, padding: "1.5rem", maxWidth: 640 }}>
-              <h2 style={{ fontSize: "1.05rem", fontWeight: 700, color: "#fff", marginBottom: "0.5rem" }}>Pripojiť Google Sheets</h2>
+              <h2 style={{ fontSize: "1.05rem", fontWeight: 700, color: "#fff", marginBottom: "0.5rem" }}>Připojit Google Sheets</h2>
               <p style={{ fontSize: 13, color: "#ededed", lineHeight: 1.5, marginBottom: "1.25rem" }}>
-                Vlož odkaz na svoj Google Sheet. Dôležité: v Sheete klikni na Zdieľať → zmeň na „Ktokoľvek s odkazom“ → nastav oprávnenie na „Editor“, inak sa tabuľka nenačíta.
+                Vlož odkaz na svůj Google Sheet. Důležité: v Sheetu klikni na Sdílet → změň na „Kdokoli s odkazem“ → nastav oprávnění na „Editor“, jinak se tabulka nenačte.
               </p>
               <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" as const }}>
                 <input
@@ -787,7 +788,7 @@ export default function EvidenceTab() {
                   disabled={connectingSheet}
                   style={{ padding: "0.6rem 1.25rem", fontSize: 13, fontWeight: 700, background: "linear-gradient(135deg, #ffffff, #a0a0a0)", border: "none", borderRadius: 10, color: "#000", cursor: "pointer", whiteSpace: "nowrap" as const }}
                 >
-                  {connectingSheet ? "Pripájam..." : "Pripojiť"}
+                  {connectingSheet ? "Připojuji..." : "Připojit"}
                 </button>
               </div>
               {sheetError && (
