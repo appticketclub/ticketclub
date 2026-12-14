@@ -123,9 +123,9 @@ export async function POST(request: NextRequest) {
       // unauthorized
       return NextResponse.json({ error: "TicketClub API: chyba autorizácie", retryable: true }, { status: 502 });
     }
-    if (res.status === 404) {
-      // event_not_found
-      return NextResponse.json({ error: "Pre tento event zatiaľ nie sú dáta", retryable: true }, { status: 404 });
+    if (res.status === 404 || code === "event_not_found") {
+      // 404 - event nemá dáta - toto NIE JE zlyhanie servera, fallback nemá zmysel
+      return NextResponse.json({ error: "❌ Pro tento event jsem nenašel data prodejů.", retryable: false }, { status: 404 });
     }
     if (res.status === 429) {
       if (code === "member_daily_limit") {
