@@ -407,16 +407,8 @@ function TicketClubSection({ data }: { data: any }) {
           </div>
         )}
         {d.date && <div style={{ fontSize: 13, color: "#ededed", marginTop: 2 }}>{d.date}</div>}
-        <div style={{ display: "flex", gap: 16, flexWrap: "wrap" as const, marginTop: 8 }}>
-          {d.tracked_since && <div style={{ fontSize: 11, color: "#525252" }}>Sledované od: {d.tracked_since}</div>}
-          {d.last_sales_check && (
-            <div style={{ fontSize: 11, color: "#525252", display: "flex", alignItems: "center", gap: 6 }}>
-              Posledná kontrola: {d.last_sales_check}
-              {cached && (
-                <span style={{ background: "rgba(123,108,246,0.2)", border: "1px solid rgba(123,108,246,0.4)", color: "#a89bff", fontSize: 10, fontWeight: 700, padding: "1px 6px", borderRadius: 6 }}>z cache</span>
-              )}
-            </div>
-          )}
+        <div style={{ fontSize: 11, color: "#525252", marginTop: 2 }}>
+          Sledované od: {d.tracked_since ?? "—"}
         </div>
       </div>
 
