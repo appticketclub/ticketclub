@@ -108,6 +108,13 @@ export async function GET(request: NextRequest) {
     process.env.SUPABASE_SERVICE_ROLE_KEY!
   );
 
+  console.log("[check-price-alerts] env check:", {
+    SUPABASE_URL: !!process.env.NEXT_PUBLIC_SUPABASE_URL,
+    SERVICE_ROLE: !!process.env.SUPABASE_SERVICE_ROLE_KEY,
+    TICKETCLUB_API_KEY: !!TICKETCLUB_API_KEY,
+    CRON_SECRET: !!process.env.CRON_SECRET,
+  });
+
   // 1) Najprv zmaž expirované alerty (event už prebehol)
   const { data: deleted } = await supabaseService
     .from("price_alerts")
@@ -126,6 +133,7 @@ export async function GET(request: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const rows = (alerts ?? []) as AlertRow[];
+  console.log("[check-price-alerts] Loaded alerts:", rows.length, "expired deleted:", expiredCount);
 
   // 3) Zoskup podľa event_id (jeden API call na event)
   const byEvent = new Map<string, AlertRow[]>();
@@ -141,6 +149,7 @@ export async function GET(request: NextRequest) {
     let avgPrice = NaN;
     let last24 = 0;
     try {
+      console.log("[check-price-alerts] Fetching event:", eventId, "key present:", !!process.env.TICKETCLUB_API_KEY);
       const res = await fetch(
         `${BASE}/v1/sales?event=${encodeURIComponent(eventId)}&member=alerts-system`,
         {
@@ -153,14 +162,15 @@ export async function GET(request: NextRequest) {
         }
       );
       if (!res.ok) {
-        console.log("[check-price-alerts] skip event", eventId, "status", res.status);
+        const errBody = await res.text().catch(() => "");
+        console.log("[check-price-alerts] TicketClub API error for event", eventId, "status:", res.status, "body:", errBody.slice(0, 300));
         continue; // preskoč tento event, cron pokračuje ďalej
       }
       const data = await res.json();
       avgPrice = Number(data?.totals?.avg_price);
       last24 = Number(data?.last_24h?.tickets_sold) || 0;
       if (!Number.isFinite(avgPrice)) {
-        console.log("[check-price-alerts] skip event", eventId, "no avg_price");
+        console.log("[check-price-alerts] Invalid avgPrice for event", eventId, "raw data.totals:", JSON.stringify(data?.totals));
         continue;
       }
     } catch (e: any) {
