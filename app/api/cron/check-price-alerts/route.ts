@@ -149,24 +149,23 @@ export async function GET(request: NextRequest) {
     let avgPrice = NaN;
     let last24 = 0;
     try {
-      console.log("[check-price-alerts] Fetching event:", eventId, "key present:", !!process.env.TICKETCLUB_API_KEY);
-      const res = await fetch(
-        `${BASE}/v1/sales?event=${encodeURIComponent(eventId)}&member=alerts-system`,
-        {
-          headers: {
-            "Authorization": `Bearer ${TICKETCLUB_API_KEY}`,
-            "x-api-key": TICKETCLUB_API_KEY ?? "",
-            "Accept": "application/json",
-          },
-          signal: AbortSignal.timeout(60000),
-        }
-      );
+      const apiUrl = `${BASE}/v1/sales?event=${encodeURIComponent(eventId)}&member=alerts-system`;
+      console.log("[check-price-alerts] Fetching event:", eventId, "key present:", !!process.env.TICKETCLUB_API_KEY, "URL:", apiUrl);
+      const res = await fetch(apiUrl, {
+        headers: {
+          "Authorization": `Bearer ${TICKETCLUB_API_KEY}`,
+          "x-api-key": TICKETCLUB_API_KEY ?? "",
+          "Accept": "application/json",
+        },
+        signal: AbortSignal.timeout(60000),
+      });
+      const rawText = await res.text();
+      console.log(`[check-price-alerts] Raw API response for event ${eventId}:`, rawText.slice(0, 1000));
       if (!res.ok) {
-        const errBody = await res.text().catch(() => "");
-        console.log("[check-price-alerts] TicketClub API error for event", eventId, "status:", res.status, "body:", errBody.slice(0, 300));
+        console.log("[check-price-alerts] TicketClub API error for event", eventId, "status:", res.status, "body:", rawText.slice(0, 300));
         continue; // preskoč tento event, cron pokračuje ďalej
       }
-      const data = await res.json();
+      const data = JSON.parse(rawText);
       avgPrice = Number(data?.totals?.avg_price);
       last24 = Number(data?.last_24h?.tickets_sold) || 0;
       if (!Number.isFinite(avgPrice)) {
