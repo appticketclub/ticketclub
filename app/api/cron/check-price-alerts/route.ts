@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
-import { Resend } from "resend";
 
 const TICKETCLUB_API_KEY = process.env.TICKETCLUB_API_KEY;
 const BASE = "https://sales-api.ticketclub.vip";
 const APP_URL = "https://app.ticketclub.vip";
-const RESEND_FROM = process.env.RESEND_FROM_EMAIL ?? "TicketClub <alerty@ticketclub.vip>";
+const ALERT_FROM = process.env.ALERT_FROM_EMAIL ?? "TicketClub <alerty@ticketclub.vip>";
+// Transactional stream v Postmark Serveri (Settings → Message Streams)
+const POSTMARK_MESSAGE_STREAM = "outbound";
 
 type AlertRow = {
   id: string;
@@ -53,6 +54,48 @@ function valueLines(alert: AlertRow, newValue: number): string {
   return `Stará cena: <b>${oldText}</b> &nbsp;→&nbsp; Nová cena: <b>${fmtNum(newValue)}</b>`;
 }
 
+// Pošle email cez priame Postmark API. Vráti true len ak odoslanie uspelo.
+async function sendAlertEmail(userEmail: string, alert: AlertRow, newValue: number): Promise<boolean> {
+  const title = alert.event_title ?? `Event ${alert.event_id}`;
+  const label = humanLabel(alert, newValue);
+  const link = `${APP_URL}/sales-tracker?event=${alert.event_id}`;
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;background:#0a0a10;color:#ededed;padding:24px;border-radius:12px">
+      <h2 style="color:#a78bfa;margin:0 0 8px">🔔 Cenový alert</h2>
+      <p style="font-size:15px;margin:0 0 4px"><b>${title}</b></p>
+      <p style="font-size:15px;margin:0 0 12px">${label}</p>
+      <p style="font-size:14px;margin:0 0 20px">${valueLines(alert, newValue)}</p>
+      <a href="${link}" style="display:inline-block;background:#7b6cf6;color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:10px">Otvoriť v Sales Trackeri →</a>
+    </div>`;
+
+  try {
+    const res = await fetch("https://api.postmarkapp.com/email", {
+      method: "POST",
+      headers: {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "X-Postmark-Server-Token": process.env.POSTMARK_SERVER_TOKEN!,
+      },
+      body: JSON.stringify({
+        From: ALERT_FROM,
+        To: userEmail,
+        Subject: `🔔 Cenový alert: ${alert.event_title}`,
+        HtmlBody: html,
+        MessageStream: POSTMARK_MESSAGE_STREAM,
+      }),
+    });
+    if (!res.ok) {
+      console.error("Postmark send failed:", await res.text());
+      return false;
+    }
+    return true;
+  } catch (e: any) {
+    console.error("Postmark send error:", e?.message);
+    return false;
+  }
+}
+
 export async function GET(request: NextRequest) {
   // Vercel Cron posiela Authorization: Bearer ${CRON_SECRET}
   const auth = request.headers.get("authorization");
@@ -90,8 +133,6 @@ export async function GET(request: NextRequest) {
     if (!byEvent.has(a.event_id)) byEvent.set(a.event_id, []);
     byEvent.get(a.event_id)!.push(a);
   }
-
-  const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 
   let checked = 0;
   let triggered = 0;
@@ -155,34 +196,12 @@ export async function GET(request: NextRequest) {
       const nowIso = new Date().toISOString();
 
       if (hit) {
-        // Email userovi
+        // Email userovi cez Postmark
         let emailSent = false;
-        if (resend) {
-          const { data: userData } = await supabaseService.auth.admin.getUserById(alert.user_id);
-          const email = userData?.user?.email;
-          if (email) {
-            try {
-              const label = humanLabel(alert, newValue);
-              const title = alert.event_title ?? `Event ${alert.event_id}`;
-              const link = `${APP_URL}/sales-tracker?event=${alert.event_id}`;
-              await resend.emails.send({
-                from: RESEND_FROM,
-                to: email,
-                subject: `🔔 ${label} — ${title}`,
-                html: `
-                  <div style="font-family:Arial,sans-serif;background:#0a0a10;color:#ededed;padding:24px;border-radius:12px">
-                    <h2 style="color:#a78bfa;margin:0 0 8px">🔔 Cenový alert</h2>
-                    <p style="font-size:15px;margin:0 0 4px"><b>${title}</b></p>
-                    <p style="font-size:15px;margin:0 0 12px">${label}</p>
-                    <p style="font-size:14px;margin:0 0 20px">${valueLines(alert, newValue)}</p>
-                    <a href="${link}" style="display:inline-block;background:#7b6cf6;color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:10px">Otvoriť v Sales Trackeri →</a>
-                  </div>`,
-              });
-              emailSent = true;
-            } catch (e: any) {
-              console.log("[check-price-alerts] resend error:", e?.message);
-            }
-          }
+        const { data: userData } = await supabaseService.auth.admin.getUserById(alert.user_id);
+        const email = userData?.user?.email;
+        if (email) {
+          emailSent = await sendAlertEmail(email, alert, newValue);
         }
 
         if (emailSent) {
