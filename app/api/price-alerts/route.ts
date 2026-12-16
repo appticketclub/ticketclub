@@ -8,7 +8,7 @@ const BASE = "https://sales-api.ticketclub.vip";
 const VALID_TYPES = ["price_drop_pct", "price_rise_pct", "price_below", "price_above", "volume_spike"];
 
 // data.date z TicketClub API je pre-formátovaný string (nie ISO).
-// Skúsime najbežnejšie tvary; ak sa nedá, vrátime null (alert ďalej funguje, len bez auto-expirácie).
+// Tvar: "Sat, 19 Dec 2026 · 20:00 (local event time)" alebo "Tue 27 Jul 2027 - 19:00 (local event time)" atď.
 function parseEventDate(value: any): string | null {
   if (!value) return null;
   const s = String(value).trim();
@@ -20,14 +20,38 @@ function parseEventDate(value: any): string | null {
     return isNaN(d.getTime()) ? null : d.toISOString();
   }
 
-  // "23.05.2026" / "23. 5. 2026" / "23/05/2026" / "23-05-2026"
+  // "Sat, 19 Dec 2026 · 20:00" / "Tue 27 Jul 2027 - 19:00" — deň, dátum, mesiac skratka, rok, čas
+  const months: Record<string, number> = {
+    jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+    jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+  };
+  const m = s.match(/(\d{1,2})\s+(\w{3})\s+(\d{4})[^\d]*(\d{1,2}):(\d{2})?/i);
+  if (m) {
+    const mon = months[m[2].toLowerCase()];
+    if (mon !== undefined) {
+      const d = new Date(Number(m[3]), mon, Number(m[1]), Number(m[4]), Number(m[5] ?? 0));
+      return isNaN(d.getTime()) ? null : d.toISOString();
+    }
+  }
+
+  // Len dátum bez času: "19 Dec 2026" / "27 Jul 2027"
+  const m2 = s.match(/(\d{1,2})\s+(\w{3})\s+(\d{4})/i);
+  if (m2) {
+    const mon = months[m2[2].toLowerCase()];
+    if (mon !== undefined) {
+      const d = new Date(Number(m2[3]), mon, Number(m2[1]));
+      return isNaN(d.getTime()) ? null : d.toISOString();
+    }
+  }
+
+  // "23.05.2026" / "23/05/2026" / "23-05-2026"
   const dmy = s.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{4})/);
   if (dmy) {
     const d = new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]));
     return isNaN(d.getTime()) ? null : d.toISOString();
   }
 
-  // Posledná záchrana: nechaj V8 skúsiť parsovanie (napr. "May 23, 2026")
+  // Fallback: V8 Date parse
   const d = new Date(s);
   return isNaN(d.getTime()) ? null : d.toISOString();
 }

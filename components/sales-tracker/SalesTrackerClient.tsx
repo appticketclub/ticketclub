@@ -4,18 +4,6 @@ import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContai
 import { createClient } from "@/lib/supabase/client";
 import UpgradeModal from "@/components/ucet/UpgradeModal";
 
-const ALERT_TYPE_OPTIONS = [
-  { value: "price_drop_pct", label: "Pokles ceny o %" },
-  { value: "price_rise_pct", label: "Nárast ceny o %" },
-  { value: "price_below", label: "Cena pod hranicou" },
-  { value: "price_above", label: "Cena nad hranicou" },
-  { value: "volume_spike", label: "Nárast objemu predajov" },
-];
-
-const ALERT_TYPE_LABELS: Record<string, string> = Object.fromEntries(
-  ALERT_TYPE_OPTIONS.map(o => [o.value, o.label])
-);
-
 export default function SalesTrackerClient() {
   const [url, setUrl] = useState("");
   const [loading, setLoading] = useState(false);
@@ -30,82 +18,79 @@ export default function SalesTrackerClient() {
   const [isProUser, setIsProUser] = useState<boolean | null>(null);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
-  // Cenové alerty
-  const [alertsTabOpen, setAlertsTabOpen] = useState(false);
-  const [alerts, setAlerts] = useState<any[]>([]);
-  const [alertsLoading, setAlertsLoading] = useState(false);
+  // Moje reporty
+  const [reportsTabOpen, setReportsTabOpen] = useState(false);
+  const [subs, setSubs] = useState<any[]>([]);
+  const [subsLoading, setSubsLoading] = useState(false);
 
-  // Form na vytvorenie alertu (otvára sa z TicketClubSection)
-  const [alertModalOpen, setAlertModalOpen] = useState(false);
-  const [alertModalData, setAlertModalData] = useState<{ eventId: string; eventTitle: string } | null>(null);
-  const [alertType, setAlertType] = useState<string>("price_drop_pct");
-  const [alertThreshold, setAlertThreshold] = useState("");
-  const [alertSaving, setAlertSaving] = useState(false);
-  const [alertError, setAlertError] = useState<string | null>(null);
-  const [alertSuccess, setAlertSuccess] = useState<string | null>(null);
+  // Form na vytvorenie report subscription (otvára sa z TicketClubSection)
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [reportModalData, setReportModalData] = useState<{ eventId: string; eventTitle: string } | null>(null);
+  const [reportTimes, setReportTimes] = useState<string[]>(["09:00"]);
+  const [reportSaving, setReportSaving] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const [reportSuccess, setReportSuccess] = useState<string | null>(null);
 
-  async function loadAlerts() {
-    setAlertsLoading(true);
+  async function loadSubscriptions() {
+    setSubsLoading(true);
     try {
-      const res = await fetch("/api/price-alerts");
+      const res = await fetch("/api/sales-tracker-subscriptions");
       const json = await res.json();
-      if (json.alerts) setAlerts(json.alerts);
+      if (json.subscriptions) setSubs(json.subscriptions);
     } catch { /* ignore */ }
-    finally { setAlertsLoading(false); }
+    finally { setSubsLoading(false); }
   }
 
-  async function createAlert() {
-    if (!alertModalData) return;
-    setAlertSaving(true);
-    setAlertError(null);
-    setAlertSuccess(null);
+  async function createSubscription() {
+    if (!reportModalData) return;
+    setReportSaving(true);
+    setReportError(null);
+    setReportSuccess(null);
     try {
-      const res = await fetch("/api/price-alerts", {
+      const res = await fetch("/api/sales-tracker-subscriptions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          event_id: alertModalData.eventId,
-          event_title: alertModalData.eventTitle,
-          alert_type: alertType,
-          threshold: Number(alertThreshold),
+          event_id: reportModalData.eventId,
+          event_title: reportModalData.eventTitle,
+          send_times: reportTimes,
         }),
       });
       const json = await res.json();
       if (json.upgradeRequired) {
         setShowUpgradeModal(true);
-        setAlertModalOpen(false);
+        setReportModalOpen(false);
         return;
       }
       if (!res.ok) {
-        setAlertError(json.error ?? "Chyba pri vytváraní alertu");
+        setReportError(json.error ?? "Chyba pri vytváraní reportu");
         return;
       }
-      setAlertSuccess("Alert bol vytvorený");
-      setAlertModalOpen(false);
-      loadAlerts();
+      setReportSuccess("Report bol vytvorený");
+      setReportModalOpen(false);
+      loadSubscriptions();
     } catch {
-      setAlertError("Chyba spojenia");
+      setReportError("Chyba spojenia");
     } finally {
-      setAlertSaving(false);
+      setReportSaving(false);
     }
   }
 
-  async function deleteAlert(id: string) {
-    await fetch(`/api/price-alerts?id=${encodeURIComponent(id)}`, { method: "DELETE" });
-    loadAlerts();
+  async function deleteSubscription(id: string) {
+    await fetch(`/api/sales-tracker-subscriptions?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    loadSubscriptions();
   }
 
-  function openAlertModal(eventId: string, eventTitle: string) {
+  function openReportModal(eventId: string, eventTitle: string) {
     if (!isProUser) {
       setShowUpgradeModal(true);
       return;
     }
-    setAlertModalData({ eventId, eventTitle });
-    setAlertType("price_drop_pct");
-    setAlertThreshold("");
-    setAlertError(null);
-    setAlertSuccess(null);
-    setAlertModalOpen(true);
+    setReportModalData({ eventId, eventTitle });
+    setReportTimes(["09:00"]);
+    setReportError(null);
+    setReportSuccess(null);
+    setReportModalOpen(true);
   }
 
   useEffect(() => {
@@ -217,25 +202,25 @@ export default function SalesTrackerClient() {
       <h1 style={{ fontSize: "1.75rem", fontWeight: 800, color: "#fff", marginBottom: "0.5rem" }}>Sales Tracker</h1>
       <p style={{ color: "#ededed", fontSize: 14, marginBottom: "1.5rem" }}>Zadejte Viagogo URL akce pro zobrazení statistik prodeje.</p>
 
-      {/* View switcher: Vyhledat / Cenové alerty */}
+      {/* View switcher: Vyhledat / Moje reporty */}
       <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1.5rem" }}>
         {([
           { key: "search", label: "Vyhledat" },
-          { key: "alerts", label: "Cenové alerty" },
+          { key: "reports", label: "Moje reporty" },
         ] as const).map(tab => (
           <button
             key={tab.key}
             onClick={() => {
-              const open = tab.key === "alerts";
-              setAlertsTabOpen(open);
-              if (open) loadAlerts();
+              const open = tab.key === "reports";
+              setReportsTabOpen(open);
+              if (open) loadSubscriptions();
             }}
             style={{
               padding: "8px 18px", borderRadius: 10, fontSize: 13, fontWeight: 700,
               border: "1px solid", cursor: "pointer",
-              background: (tab.key === "alerts") === alertsTabOpen ? "#ffffff" : "transparent",
-              borderColor: (tab.key === "alerts") === alertsTabOpen ? "#ffffff" : "#2a2a2a",
-              color: (tab.key === "alerts") === alertsTabOpen ? "#000000" : "#ededed",
+              background: (tab.key === "reports") === reportsTabOpen ? "#ffffff" : "transparent",
+              borderColor: (tab.key === "reports") === reportsTabOpen ? "#ffffff" : "#2a2a2a",
+              color: (tab.key === "reports") === reportsTabOpen ? "#000000" : "#ededed",
             }}
           >
             {tab.label}
@@ -243,41 +228,35 @@ export default function SalesTrackerClient() {
         ))}
       </div>
 
-      {alertSuccess && (
+      {reportSuccess && (
         <div style={{ background: "rgba(74,222,128,0.1)", border: "1px solid rgba(74,222,128,0.3)", borderRadius: 10, padding: "0.7rem 1rem", color: "#4ade80", fontSize: 13, marginBottom: "1rem" }}>
-          ✓ {alertSuccess}
+          ✓ {reportSuccess}
         </div>
       )}
 
-      {/* Cenové alerty */}
-      {alertsTabOpen && (
+      {/* Moje reporty */}
+      {reportsTabOpen && (
         <div style={{ background: "#111", border: "1px solid #1a1a1a", borderRadius: 16, padding: "1.5rem" }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: "#fff", marginBottom: "1rem" }}>CENOVÉ ALERTY</div>
-          {alertsLoading ? (
+          <div style={{ fontSize: 14, fontWeight: 700, color: "#fff", marginBottom: "1rem" }}>MOJE REPORTY</div>
+          {subsLoading ? (
             <div style={{ fontSize: 13, color: "#525252" }}>Načítám...</div>
-          ) : alerts.length === 0 ? (
-            <div style={{ fontSize: 13, color: "#525252" }}>Zatím nemáš žádné cenové alerty. Vytvoř je tlačítkem „Nastavit alert“ u výsledků vyhledávání.</div>
+          ) : subs.length === 0 ? (
+            <div style={{ fontSize: 13, color: "#525252" }}>Zatím nemáš žádné reporty. Přihlaš se tlačítkem „Prihlásiť na report" u výsledků vyhledávání.</div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column" as const, gap: "0.6rem" }}>
-              {alerts.map(a => (
-                <div key={a.id} style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" as const, background: "#0d0d0d", border: "1px solid #1a1a1a", borderRadius: 12, padding: "0.75rem 1rem" }}>
+              {subs.map(s => (
+                <div key={s.id} style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" as const, background: "#0d0d0d", border: "1px solid #1a1a1a", borderRadius: 12, padding: "0.75rem 1rem" }}>
                   <div style={{ flex: 1, minWidth: 200 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: "#fff" }}>{a.event_title ?? `Event ${a.event_id}`}</div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: "#fff" }}>{s.event_title ?? `Event ${s.event_id}`}</div>
                     <div style={{ fontSize: 11, color: "#525252" }}>
-                      {ALERT_TYPE_LABELS[a.alert_type] ?? a.alert_type} · prah {a.threshold}
+                      {(s.send_times ?? []).join(", ")}
                     </div>
                   </div>
-                  {a.status === "triggered" ? (
-                    <span style={{ fontSize: 10, fontWeight: 700, color: "#4ade80", background: "rgba(74,222,128,0.12)", border: "1px solid rgba(74,222,128,0.3)", borderRadius: 6, padding: "2px 8px" }}>
-                      Spuštěný{a.triggered_at ? ` · ${new Date(a.triggered_at).toLocaleDateString("sk-SK")}` : ""}
-                    </span>
-                  ) : (
-                    <span style={{ fontSize: 10, fontWeight: 700, color: "#eab308", background: "rgba(234,179,8,0.12)", border: "1px solid rgba(234,179,8,0.3)", borderRadius: 6, padding: "2px 8px" }}>
-                      Aktivní
-                    </span>
-                  )}
+                  <span style={{ fontSize: 10, fontWeight: 700, color: "#eab308", background: "rgba(234,179,8,0.12)", border: "1px solid rgba(234,179,8,0.3)", borderRadius: 6, padding: "2px 8px" }}>
+                    {s.status === "active" ? "Aktivní" : "Pozastaveno"}
+                  </span>
                   <button
-                    onClick={() => deleteAlert(a.id)}
+                    onClick={() => deleteSubscription(s.id)}
                     style={{ padding: "5px 12px", background: "transparent", border: "1px solid rgba(248,113,113,0.4)", borderRadius: 8, color: "#f87171", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
                   >
                     Smazat
@@ -289,7 +268,7 @@ export default function SalesTrackerClient() {
         </div>
       )}
 
-      {!alertsTabOpen && (
+      {!reportsTabOpen && (
         <>
       {/* PRO upgrade banner */}
       {isProUser === false && (
@@ -381,7 +360,7 @@ export default function SalesTrackerClient() {
       )}
 
       {/* Primárny zdroj: TicketClub */}
-      {ticketClubData && <TicketClubSection data={ticketClubData} eventId={getEventId() ?? ""} onOpenAlert={openAlertModal} />}
+      {ticketClubData && <TicketClubSection data={ticketClubData} eventId={getEventId() ?? ""} onOpenReport={openReportModal} />}
 
       {/* Záložný zdroj - zobrazí sa AŽ po kliku na "Skúsiť záložný zdroj" */}
       {showFallbackChooser && (
@@ -468,40 +447,43 @@ export default function SalesTrackerClient() {
       )}
       {showUpgradeModal && <UpgradeModal onClose={() => setShowUpgradeModal(false)} />}
 
-      {/* Modal: vytvorenie cenového alertu */}
-      {alertModalOpen && (
+      {/* Modal: vytvorenie report subscription */}
+      {reportModalOpen && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 300, padding: "1rem" }}>
           <div style={{ width: "100%", maxWidth: 380, background: "#16161b", border: "1px solid rgba(123,108,246,0.25)", borderRadius: 16, padding: "1.5rem" }}>
-            <div style={{ fontSize: 15, fontWeight: 700, color: "#fff", marginBottom: 4 }}>🔔 Nastavit cenový alert</div>
-            <div style={{ fontSize: 12, color: "#525252", marginBottom: "1rem" }}>{alertModalData?.eventTitle}</div>
-            <select
-              value={alertType}
-              onChange={e => setAlertType(e.target.value)}
-              style={{ width: "100%", padding: "0.6rem 0.75rem", background: "#0a0a0a", border: "1px solid #2a2a2a", borderRadius: 10, color: "#fff", fontSize: 13, marginBottom: "0.6rem" }}
-            >
-              {ALERT_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-            <input
-              type="number"
-              value={alertThreshold}
-              onChange={e => setAlertThreshold(e.target.value)}
-              placeholder="Hodnota (napr. 5 pre % alebo cena/ks)"
-              style={{ width: "100%", padding: "0.6rem 0.75rem", background: "#0a0a0a", border: "1px solid #2a2a2a", borderRadius: 10, color: "#fff", fontSize: 13, marginBottom: "0.6rem" }}
-            />
-            {alertError && <div style={{ fontSize: 12, color: "#f87171", marginBottom: "0.6rem" }}>{alertError}</div>}
+            <div style={{ fontSize: 15, fontWeight: 700, color: "#fff", marginBottom: 4 }}>📧 Prihlásiť na report</div>
+            <div style={{ fontSize: 12, color: "#525252", marginBottom: "1rem" }}>{reportModalData?.eventTitle}</div>
+            <div style={{ fontSize: 12, color: "#ededed", marginBottom: "0.6rem" }}>Čas odosielania:</div>
+            <div style={{ display: "flex", flexDirection: "column" as const, gap: "0.4rem", marginBottom: "0.6rem" }}>
+              {["09:00", "15:00", "21:00"].map(time => (
+                <label key={time} style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", color: "#fff", fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={reportTimes.includes(time)}
+                    onChange={e => {
+                      if (e.target.checked) setReportTimes([...reportTimes, time].sort());
+                      else setReportTimes(reportTimes.filter(t => t !== time));
+                    }}
+                    style={{ width: 16, height: 16, accentColor: "#7b6cf6" }}
+                  />
+                  {time}
+                </label>
+              ))}
+            </div>
+            {reportError && <div style={{ fontSize: 12, color: "#f87171", marginBottom: "0.6rem" }}>{reportError}</div>}
             <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
               <button
-                onClick={() => setAlertModalOpen(false)}
+                onClick={() => setReportModalOpen(false)}
                 style={{ padding: "0.55rem 1rem", background: "transparent", border: "1px solid #2a2a2a", borderRadius: 10, color: "#ededed", fontWeight: 700, fontSize: 13, cursor: "pointer" }}
               >
                 Zrušit
               </button>
               <button
-                onClick={createAlert}
-                disabled={alertSaving}
-                style={{ padding: "0.55rem 1.25rem", background: "linear-gradient(135deg, #ffffff, #a0a0a0)", border: "none", borderRadius: 10, color: "#000", fontWeight: 700, fontSize: 13, cursor: alertSaving ? "default" : "pointer" }}
+                onClick={createSubscription}
+                disabled={reportSaving}
+                style={{ padding: "0.55rem 1.25rem", background: "linear-gradient(135deg, #ffffff, #a0a0a0)", border: "none", borderRadius: 10, color: "#000", fontWeight: 700, fontSize: 13, cursor: reportSaving ? "default" : "pointer" }}
               >
-                {alertSaving ? "Ukládám..." : "Uložit"}
+                {reportSaving ? "Ukládám..." : "Uložit"}
               </button>
             </div>
           </div>
@@ -512,7 +494,7 @@ export default function SalesTrackerClient() {
 }
 
 /* ─── TicketClub Section ───────────────────────────────────────────── */
-function TicketClubSection({ data, eventId, onOpenAlert }: { data: any; eventId: string; onOpenAlert: (eventId: string, eventTitle: string) => void }) {
+function TicketClubSection({ data, eventId, onOpenReport }: { data: any; eventId: string; onOpenReport: (eventId: string, eventTitle: string) => void }) {
   const [activeChart, setActiveChart] = useState<"sold" | "avg_price" | "timeline">("timeline");
 
   const d = data?.data ?? {};
@@ -645,13 +627,13 @@ function TicketClubSection({ data, eventId, onOpenAlert }: { data: any; eventId:
         </div>
       )}
 
-      {/* Cenové alerty CTA */}
+      {/* Report subscription CTA */}
       <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "0.75rem" }}>
         <button
-          onClick={() => onOpenAlert(eventId, d.title ?? "")}
-          style={{ padding: "6px 14px", background: "transparent", border: "1px solid rgba(74,222,128,0.4)", borderRadius: 10, color: "#4ade80", fontWeight: 700, fontSize: 12, cursor: "pointer" }}
+          onClick={() => onOpenReport(eventId, d.title ?? "")}
+          style={{ padding: "6px 14px", background: "transparent", border: "1px solid rgba(123,108,246,0.4)", borderRadius: 10, color: "#a78bfa", fontWeight: 700, fontSize: 12, cursor: "pointer" }}
         >
-          🔔 Nastavit alert
+          📧 Prihlásiť na report
         </button>
       </div>
 
