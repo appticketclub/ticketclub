@@ -70,6 +70,7 @@ async function sendAlertEmail(userEmail: string, alert: AlertRow, newValue: numb
     </div>`;
 
   try {
+    console.log("[check-price-alerts] From value used:", ALERT_FROM, "POSTMARK_SERVER_TOKEN set:", !!process.env.POSTMARK_SERVER_TOKEN, "stream:", POSTMARK_MESSAGE_STREAM);
     const res = await fetch("https://api.postmarkapp.com/email", {
       method: "POST",
       headers: {
