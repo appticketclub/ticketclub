@@ -165,11 +165,12 @@ export async function GET(request: NextRequest) {
         console.log("[check-price-alerts] TicketClub API error for event", eventId, "status:", res.status, "body:", rawText.slice(0, 300));
         continue; // preskoč tento event, cron pokračuje ďalej
       }
-      const data = JSON.parse(rawText);
-      avgPrice = Number(data?.totals?.avg_price);
-      last24 = Number(data?.last_24h?.tickets_sold) || 0;
+      const json = JSON.parse(rawText);
+      const eventData = json?.data ?? json; // fallback na root ak nie je wrapper
+      avgPrice = Number(eventData?.totals?.avg_price);
+      last24 = Number(eventData?.last_24h?.tickets_sold) || 0;
       if (!Number.isFinite(avgPrice)) {
-        console.log("[check-price-alerts] Invalid avgPrice for event", eventId, "raw data.totals:", JSON.stringify(data?.totals));
+        console.log("[check-price-alerts] Invalid avgPrice for event", eventId, "raw data.totals:", JSON.stringify(eventData?.totals));
         continue;
       }
     } catch (e: any) {

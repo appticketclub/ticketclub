@@ -100,10 +100,11 @@ export async function POST(request: NextRequest) {
       console.log("[price-alerts] upstream:", res.status, raw.slice(0, 300));
       return NextResponse.json({ error: "Nepodarilo sa načítať baseline z TicketClub API" }, { status: 502 });
     }
-    const data = JSON.parse(raw);
-    const avg = Number(data?.totals?.avg_price);
+    const json = JSON.parse(raw);
+    const eventData = json?.data ?? json; // fallback na root ak nie je wrapper
+    const avg = Number(eventData?.totals?.avg_price);
     baseline_value = Number.isFinite(avg) ? avg : null;
-    event_date = parseEventDate(data?.date);
+    event_date = parseEventDate(eventData?.date);
   } catch (e: any) {
     console.log("[price-alerts] baseline fetch error:", e?.name);
     return NextResponse.json({ error: "Nepodarilo sa načítať baseline z TicketClub API" }, { status: 502 });
