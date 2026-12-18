@@ -7,6 +7,7 @@ export default function UpgradeModal({ onClose }: { onClose: () => void }) {
   const [loading, setLoading] = useState<"pro_monthly" | "pro_yearly" | null>(null);
   const [promoCode, setPromoCode] = useState("");
   const [promoValid, setPromoValid] = useState(false);
+  const [promoDays, setPromoDays] = useState<number>(0);
 
   useEffect(() => {
     async function loadSub() {
@@ -162,7 +163,10 @@ export default function UpgradeModal({ onClose }: { onClose: () => void }) {
               onChange={e => {
                 const code = e.target.value.toUpperCase();
                 setPromoCode(code);
-                setPromoValid(code === "SKOUSKA");
+                const PROMO_DAYS: Record<string, number> = { SKOUSKA: 12, VIANOCE: 30, MENTORING1V1: 180 };
+                const days = PROMO_DAYS[code];
+                setPromoValid(!!days);
+                setPromoDays(days);
               }}
               style={{
                 flex: 1,
@@ -175,7 +179,7 @@ export default function UpgradeModal({ onClose }: { onClose: () => void }) {
               }}
             />
           </div>
-          {promoValid && <div style={{ fontSize: 12, color: "#5de8a0", marginTop: 4 }}>✓ Kód platný — 12 dní zdarma!</div>}
+          {promoValid && <div style={{ fontSize: 12, color: "#5de8a0", marginTop: 4 }}>✓ Kód platný — {promoDays} dní zdarma!</div>}
         </div>
 
         {/* Plans grid */}

@@ -59,6 +59,7 @@ export async function POST(request: NextRequest) {
 
     const PROMO_CODES: Record<string, number> = {
       SKOUSKA: 12,
+      VIANOCE: 30,
       MENTORING1V1: 180,
     };
 
